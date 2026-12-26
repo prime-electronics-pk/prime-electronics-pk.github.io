@@ -17,5 +17,24 @@ p{font:18px Arial,sans-serif;color:#475569;text-align:center;margin-top:40vh}
 <body>
 <p>Opening Prime Electronics…</p>
 <iframe title="Prime Electronics" allow="camera; clipboard-write; web-share" src="https://script.google.com/macros/s/AKfycbxUdxAJbHqSisVDSpqqdxSLkEQCbm_Ft0k2pqU0NiIBxJ4f4ZrcL60q54cRI3dcOxx8/exec"></iframe>
+<script>
+/* Google does not let the app itself open the microphone, so this page records for it. Only the app shown above can ask. */
+(function () {
+  var rec = null, who = null, from = '';
+  function say(m) { m.prime = 'mic'; if (who) who.postMessage(m, from); }
+  addEventListener('message', function (e) {
+    var d = e.data; if (!d || d.prime !== 'mic' || !/^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/.test(e.origin) || !e.source || e.source.top !== window) return;
+    if (d.act === 'stop') { if (rec && rec.state !== 'inactive') rec.stop(); return; }
+    if (d.act !== 'start' || rec) return; who = e.source; from = e.origin; say({ is: 'wait' });
+    if (!navigator.mediaDevices || !window.MediaRecorder) return say({ is: 'no' });
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (st) {
+      var parts = [], r = rec = new MediaRecorder(st), t = setTimeout(function () { if (r.state !== 'inactive') r.stop(); }, 61000);
+      r.ondataavailable = function (x) { if (x.data && x.data.size) parts.push(x.data); };
+      r.onstop = function () { clearTimeout(t); rec = null; st.getTracks().forEach(function (k) { k.stop(); }); say({ is: 'done', blob: new Blob(parts, { type: r.mimeType || 'audio/webm' }) }); };
+      r.start(); say({ is: 'on' });
+    }).catch(function () { rec = null; say({ is: 'no' }); });
+  });
+})();
+</script>
 </body>
 </html>
