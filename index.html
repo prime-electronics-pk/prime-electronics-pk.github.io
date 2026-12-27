@@ -20,12 +20,31 @@ p{font:18px Arial,sans-serif;color:#475569;text-align:center;margin-top:40vh}
 <script>
 /* Google does not let the app itself open the microphone, so this page records for it. Only the app shown above can ask. */
 (function () {
-  var rec = null, who = null, from = '';
+  var rec = null, who = null, from = '', live = null;
   function say(m) { m.prime = 'mic'; if (who) who.postMessage(m, from); }
+  /* Live talk: the sound is passed on as it is spoken, 16 kHz mono, a tenth of a second at a time. */
+  var WORK = "registerProcessor('pcm',class extends AudioWorkletProcessor{constructor(){super();this.b=new Int16Array(1600);this.n=0;this.s=0;this.c=0;this.p=0}" +
+    "process(i){var x=i[0][0];if(!x)return true;var r=sampleRate/16000;for(var k=0;k<x.length;k++){this.s+=x[k];this.c++;this.p++;if(this.p>=r){this.p-=r;var v=Math.max(-1,Math.min(1,this.s/this.c));this.s=0;this.c=0;" +
+    "this.b[this.n++]=v*32767;if(this.n===1600){this.port.postMessage(this.b.buffer,[this.b.buffer]);this.b=new Int16Array(1600);this.n=0}}}return true}})";
+  function hang() { var l = live; live = null; if (l.st) l.st.getTracks().forEach(function (k) { k.stop(); }); if (l.ctx) l.ctx.close(); }
+  function talk() {
+    var l = live = {};
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }).then(function (st) {
+      if (live !== l) { st.getTracks().forEach(function (k) { k.stop(); }); return; }
+      l.st = st; l.ctx = new AudioContext(); l.ctx.resume(); var u = URL.createObjectURL(new Blob([WORK], { type: 'text/javascript' }));
+      return l.ctx.audioWorklet.addModule(u).then(function () {
+        URL.revokeObjectURL(u); if (live !== l) return; var n = new AudioWorkletNode(l.ctx, 'pcm');
+        n.port.onmessage = function (x) { if (live === l) who.postMessage({ prime: 'mic', live: 1, is: 'pcm', pcm: x.data }, from, [x.data]); };
+        l.ctx.createMediaStreamSource(st).connect(n); n.connect(l.ctx.destination); say({ is: 'on', live: 1 });
+      });
+    }).catch(function () { if (live === l) { hang(); say({ is: 'no', live: 1 }); } });
+  }
   addEventListener('message', function (e) {
     var d = e.data; if (!d || d.prime !== 'mic' || !/^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/.test(e.origin) || !e.source || e.source.top !== window) return;
-    if (d.act === 'stop') { if (rec && rec.state !== 'inactive') rec.stop(); return; }
-    if (d.act !== 'start' || rec) return; who = e.source; from = e.origin; say({ is: 'wait' });
+    if (d.act === 'can') { if (navigator.mediaDevices && window.AudioWorkletNode) e.source.postMessage({ prime: 'mic', is: 'can' }, e.origin); return; }
+    if (d.act === 'stop') { if (live) hang(); if (rec && rec.state !== 'inactive') rec.stop(); return; }
+    if (d.act === 'live') { if (rec) return; if (live) hang(); who = e.source; from = e.origin; return talk(); }
+    if (d.act !== 'start' || rec || live) return; who = e.source; from = e.origin; say({ is: 'wait' });
     if (!navigator.mediaDevices || !window.MediaRecorder) return say({ is: 'no' });
     navigator.mediaDevices.getUserMedia({ audio: true }).then(function (st) {
       var parts = [], r = rec = new MediaRecorder(st), t = setTimeout(function () { if (r.state !== 'inactive') r.stop(); }, 61000);
